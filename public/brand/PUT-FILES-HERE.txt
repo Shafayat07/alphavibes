@@ -1,0 +1,12 @@
+ALPHA VIBES — brand assets
+==========================
+
+Save your two brand images in THIS folder (public/brand/) with these EXACT names:
+
+  logo.png    →  the round gold "A ALPHA VIBES" logo
+  cover.png   →  the wide cover banner ("ALPHA VIBES MEN'S FASHION / WEAR YOUR VIBE")
+
+(.jpg also works — if you save as .jpg instead of .png, tell me and I'll switch the paths.)
+
+The site already references these paths, so once the files are here they appear automatically
+on the homepage. You can also upload them from the Admin → Content screen.

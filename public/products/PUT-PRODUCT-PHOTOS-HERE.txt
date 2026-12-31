@@ -1,0 +1,14 @@
+ALPHA VIBES — product photos
+=============================
+
+Save the 6 tank-top photos in THIS folder (public/products/) with these EXACT names:
+
+  tank-justdoit.jpg     →  Maroon "Just Do It" tank
+  tank-camping.jpg      →  Olive "Camping / Phenomenal" tank
+  tank-bulls.jpg        →  Grey "Chicago Bulls" tank
+  tank-football.jpg     →  Teal "Deutscher Fussball-Bund" tank
+  tank-klassiker.jpg    →  Green "Klassiker" classic-car tank
+  tank-jordan23.jpg     →  Green "23 Jumpman" tank
+
+The products already point at these filenames, so once the photos are here they show up on the
+shop automatically. You can also upload/replace product photos from Admin → Products → (a product).

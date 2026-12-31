@@ -1,0 +1,724 @@
+// KADAM — premium footwear & fashion e-commerce
+// Database schema. SQLite for local dev; switch `provider` to "postgresql"
+// (and DATABASE_URL) for production — the model layer is portable.
+//
+// NOTE: SQLite has no native enums/arrays. "Enum-like" fields are stored as
+// String and validated in the app layer (see src/lib/constants.ts). List-shaped
+// config is stored as JSON strings.
+
+generator client {
+  provider      = "prisma-client-js"
+  // Include Linux engine targets so the client runs on cPanel/Linux hosting,
+  // even if generated on Windows. ("native" covers building on the server.)
+  binaryTargets = ["native", "rhel-openssl-1.1.x", "rhel-openssl-3.0.x", "debian-openssl-1.1.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// Users, customers, addresses
+// ----------------------------------------------------------------------------
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         String    @default("CUSTOMER") // CUSTOMER | ADMIN | MANAGER | STAFF
+  isActive     Boolean   @default(true)
+  // customer-specific controls (order restrictions)
+  isBlocked    Boolean   @default(false)
+  customerType String    @default("regular") // regular | vip | wholesale
+  notes        String?   @db.Text
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  addresses    Address[]
+  orders       Order[]
+  cart         Cart?
+  wishlist     Wishlist?
+  reviews      Review[]
+  auditLogs    AuditLog[]
+  promotionUsages PromotionUsage[]
+  recentlyViewed RecentlyViewed[]
+  notifyRequests NotifyRequest[]
+
+  @@index([role])
+  @@index([customerType])
+}
+
+model Address {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String   @default("Home")
+  fullName  String
+  phone     String
+  division  String
+  district  String
+  area      String
+  address   String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------------------
+// Catalog: brands, categories, colors, sizes, products, images, variants
+// ----------------------------------------------------------------------------
+
+model Brand {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  logoUrl     String?
+  description String?   @db.Text
+  isFeatured  Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  products    Product[]
+
+  @@index([isFeatured])
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String
+  slug        String     @unique
+  // self-referential: a subcategory has a parent
+  parentId    String?
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryTree")
+  gender      String?    // men | women | kids | unisex (top-level grouping helper)
+  imageUrl    String?
+  description String?    @db.Text
+  isActive    Boolean    @default(true)
+  showInNav   Boolean    @default(true)
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+  products    Product[]
+
+  @@index([parentId])
+  @@index([slug])
+}
+
+model Color {
+  id       String           @id @default(cuid())
+  name     String           @unique
+  hex      String           @default("#000000")
+  sortOrder Int             @default(0)
+  variants ProductVariant[]
+}
+
+model Size {
+  id        String           @id @default(cuid())
+  label     String           @unique // e.g. "6", "7", "M", "42 EU"
+  system    String           @default("UK") // UK | EU | US | ALPHA
+  sortOrder Int              @default(0)
+  variants  ProductVariant[]
+}
+
+model Product {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  sku           String   @unique // base/product code
+  brandId       String?
+  brand         Brand?   @relation(fields: [brandId], references: [id])
+  categoryId    String?
+  category      Category? @relation(fields: [categoryId], references: [id])
+  gender        String   @default("unisex") // men | women | kids | unisex
+
+  description   String?  @db.Text
+  specs         String?  @db.Text // JSON: [{label,value}]
+  material      String?
+  sizeChart     String?  @db.Text // JSON or html reference key
+
+  // pricing (base; variant may not override price in this model — price is per product)
+  price         Float    // original price
+  salePrice     Float?   // active sale price (null = not on sale)
+
+  isPublished   Boolean  @default(true)
+  isFeatured    Boolean  @default(false)
+  isBestSeller  Boolean  @default(false)
+  isNewArrival  Boolean  @default(false)
+
+  // product-level order limits
+  maxPerOrder        Int? // max units of this product in a single order
+  maxPerCustomerDay  Int? // max units per customer per day
+  // payment restriction: force online-only (no COD) for this product
+  onlinePaymentOnly  Boolean @default(false)
+  // shipping override
+  shippingOverride   Float?  // fixed shipping fee for this product (if set)
+
+  ratingAvg     Float    @default(0)
+  ratingCount   Int      @default(0)
+  soldCount     Int      @default(0) // for best-selling sort
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  images        ProductImage[]
+  variants      ProductVariant[]
+  collections   CollectionProduct[]
+  reviews       Review[]
+  orderItems    OrderItem[]
+  recentlyViewed RecentlyViewed[]
+  notifyRequests NotifyRequest[]
+
+  @@index([slug])
+  @@index([gender])
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([isPublished])
+  @@index([isFeatured])
+  @@index([isBestSeller])
+  @@index([isNewArrival])
+  @@index([salePrice])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  alt       String?
+  colorId   String? // optionally tie an image to a color
+  sortOrder Int     @default(0)
+
+  @@index([productId])
+}
+
+model ProductVariant {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  colorId   String
+  color     Color   @relation(fields: [colorId], references: [id])
+  sizeId    String
+  size      Size    @relation(fields: [sizeId], references: [id])
+  sku       String  @unique // unique variant SKU
+
+  stock     Int     @default(0) // authoritative stock for this color/size combo
+  reserved  Int     @default(0) // reserved by in-flight orders (optional use)
+
+  // variant-level order limits
+  maxPerOrder Int?
+
+  isActive  Boolean @default(true)
+
+  movements   InventoryMovement[]
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+  notifyRequests NotifyRequest[]
+
+  // A given product cannot have two variants with the same color+size
+  @@unique([productId, colorId, sizeId])
+  @@index([productId])
+  @@index([stock])
+}
+
+// ----------------------------------------------------------------------------
+// Inventory movements (audit trail of stock changes)
+// ----------------------------------------------------------------------------
+
+model InventoryMovement {
+  id        String   @id @default(cuid())
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  delta     Int      // +restock, -sale, etc.
+  reason    String   // sale | restock | adjustment | cancellation | return | correction
+  reference String?  // e.g. order id
+  note      String?  @db.Text
+  createdBy String?  // user id
+  createdAt DateTime @default(now())
+
+  @@index([variantId])
+  @@index([reason])
+}
+
+model NotifyRequest {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  email     String?
+  phone     String?
+  notified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+}
+
+// ----------------------------------------------------------------------------
+// Collections & banners (merchandising, admin-controlled)
+// ----------------------------------------------------------------------------
+
+model Collection {
+  id          String              @id @default(cuid())
+  name        String
+  slug        String              @unique
+  description String?             @db.Text
+  imageUrl    String?
+  isActive    Boolean             @default(true)
+  showOnHome  Boolean             @default(false)
+  sortOrder   Int                 @default(0)
+  createdAt   DateTime            @default(now())
+  products    CollectionProduct[]
+}
+
+model CollectionProduct {
+  collectionId String
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sortOrder    Int        @default(0)
+
+  @@id([collectionId, productId])
+  @@index([productId])
+}
+
+model Banner {
+  id         String   @id @default(cuid())
+  title      String?
+  subtitle   String?
+  imageUrl   String
+  mobileImageUrl String?
+  linkUrl    String?
+  ctaLabel   String?
+  placement  String   @default("hero") // hero | promo | strip | category
+  bgColor    String?
+  textColor  String?
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  startsAt   DateTime?
+  endsAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([placement])
+  @@index([isActive])
+}
+
+// ----------------------------------------------------------------------------
+// Cart & wishlist
+// ----------------------------------------------------------------------------
+
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String?    @unique
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String?    @unique // guest cart token (cookie)
+  couponCode String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     CartItem[]
+
+  @@index([token])
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartId    String
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+
+  @@unique([cartId, variantId])
+  @@index([cartId])
+}
+
+model Wishlist {
+  id     String         @id @default(cuid())
+  userId String         @unique
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items  WishlistItem[]
+}
+
+model WishlistItem {
+  id         String   @id @default(cuid())
+  wishlistId String
+  wishlist   Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  productId  String
+  createdAt  DateTime @default(now())
+
+  @@unique([wishlistId, productId])
+}
+
+model RecentlyViewed {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  viewedAt  DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------------------
+// Orders
+// ----------------------------------------------------------------------------
+
+model Order {
+  id            String   @id @default(cuid())
+  orderNumber   String   @unique // human-friendly, e.g. KDM-25091-0007
+  userId        String?  // null for guest
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  // customer snapshot (guest-friendly)
+  customerName  String
+  customerPhone String
+  customerEmail String?
+
+  // shipping address snapshot
+  division      String
+  district      String
+  area          String
+  address       String   @db.Text
+  deliveryNotes String?  @db.Text
+
+  status        String   @default("PENDING") // see constants.ORDER_STATUSES
+  paymentStatus String   @default("PENDING") // see constants.PAYMENT_STATUSES
+
+  // money (all snapshotted at order time)
+  subtotal      Float    // sum of item line totals (after item-level discount)
+  discountTotal Float    @default(0) // promo/coupon discount
+  shippingFee   Float    @default(0)
+  paymentFee    Float    @default(0)
+  total         Float
+
+  couponCode    String?
+  promotionId   String?
+
+  paymentMethodCode String // snapshot of chosen method code
+  paymentMethodName String
+  prepaidAmount     Float  @default(0) // for partial prepayment methods
+
+  // anti-duplicate: idempotency key from checkout submission
+  idempotencyKey String? @unique
+
+  countsTowardLimit Boolean @default(true) // whether this order counts to daily/hourly caps
+
+  placedDate    String   // YYYY-MM-DD (store-timezone) for fast daily-limit counting
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  items         OrderItem[]
+  history       OrderStatusHistory[]
+  payments      Payment[]
+
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([placedDate])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId   String?
+  variant     ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  // snapshots
+  productName String
+  sku         String
+  colorName   String
+  sizeLabel   String
+  unitPrice   Float    // price charged per unit (after sale)
+  originalPrice Float  // original list price per unit
+  quantity    Int
+  lineTotal   Float    // unitPrice * quantity
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OrderStatusHistory {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromStatus String?
+  toStatus   String
+  type       String   @default("status") // status | payment | note
+  note       String?  @db.Text
+  changedBy  String?  // user id or "system"
+  createdAt  DateTime @default(now())
+
+  @@index([orderId])
+}
+
+// ----------------------------------------------------------------------------
+// Payments
+// ----------------------------------------------------------------------------
+
+model PaymentMethod {
+  id           String   @id @default(cuid())
+  code         String   @unique // cod | bkash | nagad | card | sslcommerz | ...
+  name         String
+  description  String?  @db.Text
+  logoUrl      String?
+  isEnabled    Boolean  @default(true)
+  isCOD        Boolean  @default(false)
+  sortOrder    Int      @default(0)
+
+  minOrder     Float?   // min order amount to allow
+  maxOrder     Float?   // max order amount to allow
+  extraFee     Float    @default(0) // flat fee added
+  extraFeePct  Float    @default(0) // percentage fee
+  discount     Float    @default(0) // flat discount for using this method
+  discountPct  Float    @default(0)
+  prepayPct    Float    @default(0) // % of total required as prepayment (0 = none)
+
+  // availability rules stored as JSON string arrays of ids/codes; null/empty = all
+  allowedDivisions String? @db.Text // JSON string[]
+  allowedProducts  String? @db.Text // JSON string[] of productIds
+  allowedCategories String? @db.Text // JSON string[] of categoryIds
+  allowedCustomerTypes String? @db.Text // JSON string[]
+
+  instructions String?  @db.Text // shown at checkout
+  config       String?  @db.Text // JSON for gateway keys (never expose secrets client-side)
+
+  createdAt    DateTime @default(now())
+  transactions PaymentTransaction[]
+
+  @@index([isEnabled])
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount    Float
+  status    String   @default("PENDING") // PENDING | PAID | FAILED | REFUNDED
+  method    String   // method code
+  createdAt DateTime @default(now())
+
+  transactions PaymentTransaction[]
+
+  @@index([orderId])
+}
+
+model PaymentTransaction {
+  id            String   @id @default(cuid())
+  paymentId     String?
+  payment       Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  methodId      String?
+  method        PaymentMethod? @relation(fields: [methodId], references: [id], onDelete: SetNull)
+  type          String   // charge | refund
+  amount        Float
+  status        String   // pending | success | failed
+  gatewayRef    String?
+  rawResponse   String?  @db.Text // JSON
+  createdAt     DateTime @default(now())
+
+  @@index([paymentId])
+}
+
+// ----------------------------------------------------------------------------
+// Promotions & coupons
+// ----------------------------------------------------------------------------
+
+model Promotion {
+  id          String   @id @default(cuid())
+  name        String
+  code        String?  @unique // present = coupon; null = automatic promotion
+  type        String   // PERCENT | FIXED | BUY_X_GET_Y | FREE_SHIPPING
+  value       Float    @default(0) // percent or fixed amount
+  scope       String   @default("ALL") // ALL | PRODUCT | CATEGORY | BRAND
+  scopeIds    String?  @db.Text // JSON string[] of ids for the chosen scope
+
+  // Buy X Get Y
+  buyQty      Int?
+  getQty      Int?
+
+  minOrder    Float?   // minimum order subtotal
+  maxDiscount Float?   // cap on discount amount
+
+  usageLimit      Int?  // total redemptions allowed
+  perCustomerLimit Int? // redemptions per customer
+  usedCount       Int   @default(0)
+
+  isActive    Boolean  @default(true)
+  isAutomatic Boolean  @default(false) // applied without code
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  usages      PromotionUsage[]
+
+  @@index([code])
+  @@index([isActive])
+}
+
+model PromotionUsage {
+  id          String   @id @default(cuid())
+  promotionId String
+  promotion   Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  orderId     String?
+  createdAt   DateTime @default(now())
+
+  @@index([promotionId])
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------------------
+// Shipping
+// ----------------------------------------------------------------------------
+
+model ShippingZone {
+  id        String   @id @default(cuid())
+  name      String   // e.g. "Inside Dhaka", "Outside Dhaka"
+  // matching rules (JSON string[] of divisions/districts); empty = fallback
+  divisions String?  @db.Text // JSON string[]
+  districts String?  @db.Text // JSON string[]
+  isDefault Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  rates     ShippingRate[]
+  createdAt DateTime @default(now())
+}
+
+model ShippingRate {
+  id            String   @id @default(cuid())
+  zoneId        String
+  zone          ShippingZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  method        String   @default("standard") // standard | express
+  label         String
+  fee           Float
+  codFee        Float    @default(0) // extra fee when paying COD
+  freeThreshold Float?   // free shipping over this subtotal
+  etaMin        Int?     // delivery estimate (days)
+  etaMax        Int?
+  isActive      Boolean  @default(true)
+
+  @@index([zoneId])
+}
+
+// ----------------------------------------------------------------------------
+// Store settings (single row) — the "Dynamic Store Control" center
+// ----------------------------------------------------------------------------
+
+model StoreSettings {
+  id                String  @id @default("singleton")
+
+  storeName         String  @default("ALPHA VIBES")
+  currency          String  @default("৳")
+  supportPhone      String?
+  supportEmail      String?
+  logoUrl           String?  // brand logo shown on the homepage hero
+  coverUrl          String?  // brand cover banner shown on the homepage
+
+  // master switches
+  storeOpen         Boolean @default(true)
+  acceptOrders      Boolean @default(true)
+  maintenanceMode   Boolean @default(false)
+  guestCheckout     Boolean @default(true)
+  ordersPaused      Boolean @default(false) // emergency manual pause
+  pausedMessage     String  @default("Ordering is temporarily paused. Please check back soon.") @db.Text
+
+  codEnabled        Boolean @default(true)
+  onlinePaymentEnabled Boolean @default(true)
+  deliveryEnabled   Boolean @default(true)
+  expressEnabled    Boolean @default(true)
+
+  // order limits
+  maxOrdersPerDay   Int?    // null = unlimited
+  maxOrdersPerHour  Int?
+  maxPendingOrders  Int?
+  maxQtyPerOrder    Int?    // total items in one order
+  maxProductsPerOrder Int?  // distinct products in one order
+  maxQtyPerProduct  Int?    // per product line default
+  maxQtyPerVariant  Int?    // per variant default
+  minOrderValue     Float?
+  maxOrderValue     Float?
+
+  autoReopenNextDay Boolean @default(true)
+  limitReachedMessage String @default("Today's order limit has been reached. Ordering will reopen tomorrow.") @db.Text
+
+  // which order statuses count toward the daily/hourly limit (JSON string[])
+  countingStatuses  String  @default("[\"PENDING\",\"CONFIRMED\",\"PROCESSING\",\"PACKED\",\"SHIPPED\",\"DELIVERED\"]") @db.Text
+
+  // out-of-stock behavior: hide | show_disabled | notify
+  outOfStockBehavior String @default("show_disabled")
+
+  freeShippingThreshold Float?
+
+  updatedAt         DateTime @updatedAt
+}
+
+// ----------------------------------------------------------------------------
+// Content: pages, FAQs, reviews
+// ----------------------------------------------------------------------------
+
+model Page {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  title     String
+  content   String   @db.Text // HTML/markdown
+  isPublished Boolean @default(true)
+  showInFooter Boolean @default(false)
+  sortOrder Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+model Faq {
+  id        String   @id @default(cuid())
+  question  String   @db.Text
+  answer    String   @db.Text
+  category  String   @default("general")
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  authorName String
+  rating    Int      @default(5)
+  comment   String?  @db.Text
+  isApproved Boolean @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+}
+
+// ----------------------------------------------------------------------------
+// Audit log
+// ----------------------------------------------------------------------------
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String   // e.g. "order.status.update"
+  entity    String?  // e.g. "Order"
+  entityId  String?
+  summary   String   @db.Text
+  meta      String?  @db.Text // JSON
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([entity])
+  @@index([createdAt])
+}

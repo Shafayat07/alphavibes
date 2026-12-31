@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kadam-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "mejban-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "D:\\RESTAU~1", "run", "dev"],
+      "port": 3100
+    },
+    {
+      "name": "folio-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "D:\\PROJEC~2", "run", "dev", "--", "-p", "3200"],
+      "port": 3200
+    }
+  ]
+}
