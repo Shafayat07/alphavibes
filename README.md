@@ -11,6 +11,16 @@ under what conditions.
 
 ---
 
+## Screenshots
+
+Live at **[alphavibes.online](https://alphavibes.online/)**.
+
+| Desktop | Mobile |
+|---------|--------|
+| <img src="screenshots/home-desktop.png" width="100%" alt="Alpha Vibes homepage — desktop" /> | <img src="screenshots/home-mobile.png" width="260" alt="Alpha Vibes homepage — mobile" /> |
+
+---
+
 ## Tech stack
 
 | Layer      | Choice                                             |
