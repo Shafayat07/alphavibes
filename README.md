@@ -19,6 +19,14 @@ Live at **[alphavibes.online](https://alphavibes.online/)**.
 |---------|--------|
 | <img src="screenshots/home-desktop.png" width="100%" alt="Alpha Vibes homepage — desktop" /> | <img src="screenshots/home-mobile.png" width="260" alt="Alpha Vibes homepage — mobile" /> |
 
+**Product page**
+
+<img src="screenshots/product.png" width="100%" alt="Product page — Alpha Vibes" />
+
+**Checkout (fully in Bangla)**
+
+<img src="screenshots/checkout.png" width="100%" alt="Checkout page in Bangla" />
+
 ---
 
 ## Tech stack
